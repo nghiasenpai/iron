@@ -1,0 +1,478 @@
+-- ==========================================
+-- IRON SOUL DUNGEON - FULL AUTO: BAY ĐẾN QUÁI, TỰ MỞ CỬA TIẾP THEO, TÙY CHỈNH TỐC ĐỘ BAY
+-- (BOSS -> BAY CAO + Q,E,R | QUÁI THƯỜNG -> HẠ THẤP + E,Q)
+-- ==========================================
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local VirtualUser = game:GetService("VirtualUser")
+
+local LocalPlayer = Players.LocalPlayer
+
+local success, parent = pcall(function() return CoreGui end)
+if not success or not parent then parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+if parent:FindFirstChild("IronSoulCenterHub") then 
+	parent.IronSoulCenterHub:Destroy() 
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "IronSoulCenterHub"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 2147483647
+ScreenGui.Parent = parent
+
+local MainFrame = Instance.new("Frame", ScreenGui)
+MainFrame.Size = UDim2.new(0, 300, 0, 200)
+MainFrame.Position = UDim2.new(0.05, 0, 0.3, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Visible = true
+
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+local Stroke = Instance.new("UIStroke", MainFrame)
+Stroke.Color = Color3.fromRGB(0, 255, 120)
+Stroke.Thickness = 2
+
+local Title = Instance.new("TextLabel", MainFrame)
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundTransparency = 1
+Title.Text = "Nghĩa SenPai Hub"
+Title.TextColor3 = Color3.fromRGB(0, 255, 120)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 12
+
+local SubInfo = Instance.new("TextLabel", MainFrame)
+SubInfo.Size = UDim2.new(1, 0, 0, 20)
+SubInfo.Position = UDim2.new(0, 0, 0, 32)
+SubInfo.BackgroundTransparency = 1
+SubInfo.Text = "Ẩn/Hiện Menu: Nhấn phím [ TAB ]"
+SubInfo.TextColor3 = Color3.fromRGB(150, 150, 180)
+SubInfo.Font = Enum.Font.Gotham
+SubInfo.TextSize = 10
+
+local ToggleBtn = Instance.new("TextButton", MainFrame)
+ToggleBtn.Size = UDim2.new(0.9, 0, 0, 40)
+ToggleBtn.Position = UDim2.new(0.05, 0, 0.55, 0)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+ToggleBtn.Text = "Fixed Center: [ TẮT ]"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 13
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
+
+-- Tùy chỉnh tốc độ bay
+local SpeedLabel = Instance.new("TextLabel", MainFrame)
+SpeedLabel.Size = UDim2.new(0.45, 0, 0, 25)
+SpeedLabel.Position = UDim2.new(0.05, 0, 0.78, 0)
+SpeedLabel.BackgroundTransparency = 1
+SpeedLabel.Text = "Tốc độ bay (studs/s):"
+SpeedLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+SpeedLabel.Font = Enum.Font.Gotham
+SpeedLabel.TextSize = 11
+
+local SpeedInput = Instance.new("TextBox", MainFrame)
+SpeedInput.Size = UDim2.new(0.45, 0, 0, 25)
+SpeedInput.Position = UDim2.new(0.52, 0, 0.78, 0)
+SpeedInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+SpeedInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedInput.Font = Enum.Font.Gotham
+SpeedInput.TextSize = 12
+SpeedInput.Text = "100"
+SpeedInput.PlaceholderText = "100"
+Instance.new("UICorner", SpeedInput).CornerRadius = UDim.new(0, 5)
+
+local isCenterActive = false
+local fixedCenterPos = nil
+local FLY_HEIGHT = 30
+local COMBAT_HEIGHT = 10
+local groundY = nil
+local targetEnemy = nil
+local currentTargetRoot = nil
+local targetDoor = nil          -- cửa đang nhắm tới
+local doorPart = nil           -- BasePart của cửa
+local flySpeed = 100
+local waitingForNextStage = false
+local stageSearchTimer = 0
+local lastOpenedDoor = nil     -- để tránh mở lại cùng một cửa
+local doorCheckCooldown = 0    -- tránh tìm cửa liên tục
+
+-- Cập nhật tốc độ
+SpeedInput.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		local newSpeed = tonumber(SpeedInput.Text)
+		if newSpeed and newSpeed > 0 then
+			flySpeed = newSpeed
+		else
+			SpeedInput.Text = tostring(flySpeed)
+		end
+	end
+end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	isCenterActive = not isCenterActive
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	
+	if isCenterActive then
+		ToggleBtn.Text = "Fixed Center: [ BẬT ]"
+		ToggleBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
+		if root then
+			groundY = root.Position.Y
+			fixedCenterPos = root.Position
+		end
+		if hum then hum.PlatformStand = true end
+		targetEnemy = nil
+		currentTargetRoot = nil
+		targetDoor = nil
+		doorPart = nil
+	else
+		ToggleBtn.Text = "Fixed Center: [ TẮT ]"
+		ToggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+		if hum then hum.PlatformStand = false end
+		if root then
+			if root:FindFirstChild("CenterFlyVel") then root.CenterFlyVel:Destroy() end
+			if root:FindFirstChild("CenterFlyGyro") then root.CenterFlyGyro:Destroy() end
+		end
+		fixedCenterPos = nil
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if input.KeyCode == Enum.KeyCode.Tab then
+		MainFrame.Visible = not MainFrame.Visible
+	end
+end)
+
+local lastSkillTime = 0
+local skillCooldown = 0.4
+
+local function isBoss(enemyModel)
+	local name = enemyModel.Name:lower()
+	local hum = enemyModel:FindFirstChildOfClass("Humanoid")
+	local maxHealth = hum and hum.MaxHealth or 0
+	local bossKeywords = {"boss", "king", "lord", "queen", "elite", "mini boss", "guardian", "captain", "general", "demon", "dragon"}
+	for _, kw in ipairs(bossKeywords) do
+		if name:find(kw) then return true end
+	end
+	if maxHealth > 2000 then return true end
+	return false
+end
+
+local function triggerAoEAttack(bossPresent)
+	pcall(function()
+		local char = LocalPlayer.Character
+		if not char then return end
+		local tool = char:FindFirstChildOfClass("Tool")
+
+		if tool then tool:Activate() end
+		VirtualUser:Button1Down(Vector2.new(0,0))
+		task.wait(0.03)
+		VirtualUser:Button1Up(Vector2.new(0,0))
+
+		local currentTime = tick()
+		if currentTime - lastSkillTime >= skillCooldown then
+			lastSkillTime = currentTime
+			local chosenKey
+			if bossPresent then
+				if math.random() < 0.7 then
+					chosenKey = Enum.KeyCode.R
+				else
+					chosenKey = ({"Q","E"})[math.random(1,2)] == "Q" and Enum.KeyCode.Q or Enum.KeyCode.E
+				end
+			else
+				chosenKey = ({"E","Q"})[math.random(1,2)] == "E" and Enum.KeyCode.E or Enum.KeyCode.Q
+			end
+			
+			VirtualInputManager:SendKeyEvent(true, chosenKey, false, game)
+			task.wait(0.05)
+			VirtualInputManager:SendKeyEvent(false, chosenKey, false, game)
+		end
+	end)
+end
+
+local function bypassAllDoorsAndWalls()
+	pcall(function()
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("BasePart") then
+				local name = obj.Name:lower()
+				if name:find("door") or name:find("gate") or name:find("wall") or name:find("barrier") or name:find("block") or name:find("collision") then
+					obj.CanCollide = false
+				end
+			end
+		end
+	end)
+end
+
+-- Tìm cửa gần nhất (trong bán kính maxDist) để đi tiếp
+local function findNearestDoor(maxDist)
+	local char = LocalPlayer.Character
+	if not char then return nil, nil end
+	local rootPart = char:FindFirstChild("HumanoidRootPart")
+	if not rootPart then return nil, nil end
+	
+	local nearestDoor = nil
+	local nearestDist = maxDist or 150
+	
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			local name = obj.Name:lower()
+			if name:find("door") or name:find("gate") or name:find("portal") or name:find("exit") or name:find("entrance") then
+				if obj ~= lastOpenedDoor then  -- không chọn cửa vừa mở
+					local dist = (obj.Position - rootPart.Position).Magnitude
+					if dist < nearestDist then
+						nearestDist = dist
+						nearestDoor = obj
+					end
+				end
+			end
+		end
+	end
+	return nearestDoor, nearestDist
+end
+
+-- Tìm quái gần nhất trong bán kính cho trước (nếu radius nil thì tìm toàn map)
+local function findNearestEnemy(radius)
+	local char = LocalPlayer.Character
+	if not char then return nil, nil end
+	local rootPart = char:FindFirstChild("HumanoidRootPart")
+	if not rootPart then return nil, nil end
+	
+	local nearestDist = math.huge
+	local nearestEnemy = nil
+	local nearestRoot = nil
+	
+	for _, enemy in ipairs(Workspace:GetDescendants()) do
+		if enemy:IsA("Model") and enemy ~= char then
+			local enemyHum = enemy:FindFirstChildOfClass("Humanoid")
+			local enemyRoot = enemy:FindFirstChild("HumanoidRootPart") or enemy.PrimaryPart
+			
+			if enemyHum and enemyRoot and enemyHum.Health > 0 then
+				local isPlayer = Players:GetPlayerFromCharacter(enemy)
+				local modelName = enemy.Name:lower()
+				local isEnvironment = modelName:find("tree") or modelName:find("rock") or modelName:find("stone") or modelName:find("prop")
+				
+				if not isPlayer and not isEnvironment then
+					local dist = (rootPart.Position - enemyRoot.Position).Magnitude
+					if dist < nearestDist and (not radius or dist <= radius) then
+						nearestDist = dist
+						nearestEnemy = enemy
+						nearestRoot = enemyRoot
+					end
+				end
+			end
+		end
+	end
+	
+	return nearestEnemy, nearestRoot
+end
+
+RunService.Heartbeat:Connect(function()
+	if not isCenterActive then return end
+	
+	bypassAllDoorsAndWalls()
+	
+	pcall(function()
+		local char = LocalPlayer.Character
+		if not char then return end
+		local rootPart = char:FindFirstChild("HumanoidRootPart")
+		if not rootPart then return end
+		
+		local bv = rootPart:FindFirstChild("CenterFlyVel")
+		local bg = rootPart:FindFirstChild("CenterFlyGyro")
+		
+		if not bv then
+			bv = Instance.new("BodyVelocity")
+			bv.Name = "CenterFlyVel"
+			bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+			bv.Velocity = Vector3.new(0, 0, 0)
+			bv.Parent = rootPart
+		end
+		
+		if not bg then
+			bg = Instance.new("BodyGyro")
+			bg.Name = "CenterFlyGyro"
+			bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+			bg.Parent = rootPart
+		end
+		
+		-- 1. Nếu đang có mục tiêu quái, kiểm tra còn sống không
+		if targetEnemy and currentTargetRoot then
+			local targetHum = targetEnemy:FindFirstChildOfClass("Humanoid")
+			if not targetHum or targetHum.Health <= 0 then
+				targetEnemy = nil
+				currentTargetRoot = nil
+			end
+		end
+		
+		-- 2. Nếu đang có mục tiêu cửa, xử lý bay đến cửa
+		if targetDoor and doorPart then
+			local doorPos = doorPart.Position
+			local distance = (doorPos - rootPart.Position).Magnitude
+			
+			if distance > 5 then
+				-- Bay đến cửa với tốc độ tùy chỉnh
+				local direction = (doorPos - rootPart.Position).Unit
+				local speed = math.min(flySpeed, distance * 2)
+				bv.Velocity = direction * speed
+				bg.CFrame = CFrame.new(rootPart.Position, rootPart.Position + direction * Vector3.new(1,0,1))
+			else
+				-- Đã đến cửa: dừng lại, mở cửa nếu có prompt/click
+				bv.Velocity = Vector3.new(0, 0, 0)
+				-- Kích hoạt mở cửa
+				pcall(function()
+					local prompt = doorPart:FindFirstChildOfClass("ProximityPrompt")
+					if prompt then fireproximityprompt(prompt) end
+					local click = doorPart:FindFirstChildOfClass("ClickDetector")
+					if click then fireclickdetector(click) end
+				end)
+				-- Đánh dấu đã mở cửa này
+				lastOpenedDoor = doorPart
+				-- Hủy mục tiêu cửa, chờ tìm quái mới
+				targetDoor = nil
+				doorPart = nil
+				-- Đợi một chút để cửa mở và phòng mới load
+				task.wait(0.5)
+			end
+			return -- thoát khỏi Heartbeat lần này, tập trung vào cửa
+		end
+		
+		-- 3. Nếu chưa có mục tiêu quái
+		if not targetEnemy then
+			-- Thử tìm quái trong phòng hiện tại (bán kính 70)
+			targetEnemy, currentTargetRoot = findNearestEnemy(70)
+			
+			if not targetEnemy then
+				-- Không còn quái trong phòng -> tìm cửa tiếp theo để mở
+				local door, doorDist = findNearestDoor(150)
+				if door and door ~= lastOpenedDoor then
+					-- Có cửa mới, set làm mục tiêu
+					targetDoor = door
+					doorPart = door
+					-- Đặt lại groundY để bay đến cửa không bị sai độ cao
+					groundY = door.Position.Y
+					-- Xóa mục tiêu quái cũ
+					targetEnemy = nil
+					currentTargetRoot = nil
+					return
+				else
+					-- Không có cửa (hoặc chỉ có cửa đã mở) -> tìm quái toàn map
+					targetEnemy, currentTargetRoot = findNearestEnemy()
+					if targetEnemy then
+						-- Đã tìm thấy quái ở đâu đó, xóa cờ chờ
+						waitingForNextStage = false
+						stageSearchTimer = 0
+					else
+						-- Hoàn toàn không còn quái -> tìm portal vào trận mới (cuối map)
+						stageSearchTimer = stageSearchTimer + 1
+						if stageSearchTimer >= 5 then
+							local portal = findNextStagePortal()
+							if portal then
+								local portalPos = portal:IsA("BasePart") and portal.Position or (portal.PrimaryPart and portal.PrimaryPart.Position)
+								if portalPos then
+									fixedCenterPos = portalPos + Vector3.new(0, 10, 0)
+									rootPart.CFrame = CFrame.new(fixedCenterPos)
+									groundY = portalPos.Y
+									pcall(function()
+										local prompt = portal:FindFirstChildOfClass("ProximityPrompt")
+										if prompt then fireproximityprompt(prompt) end
+										local click = portal:FindFirstChildOfClass("ClickDetector")
+										if click then fireclickdetector(click) end
+									end)
+									waitingForNextStage = true
+									stageSearchTimer = 0
+								end
+							else
+								-- Không tìm thấy portal, bay về spawn mặc định (0, 100, 0)
+								fixedCenterPos = Vector3.new(0, 100, 0)
+								rootPart.CFrame = CFrame.new(fixedCenterPos)
+								stageSearchTimer = 0
+							end
+						end
+						bv.Velocity = Vector3.new(0, 0, 0)
+						return
+					end
+				end
+			end
+		end
+		
+		-- 4. Xử lý khi có mục tiêu quái
+		if targetEnemy and currentTargetRoot then
+			waitingForNextStage = false
+			stageSearchTimer = 0
+			
+			local bossPresent = isBoss(targetEnemy)
+			local targetHeight = bossPresent and FLY_HEIGHT or COMBAT_HEIGHT
+			local targetPos = currentTargetRoot.Position + Vector3.new(0, targetHeight, 0)
+			
+			groundY = currentTargetRoot.Position.Y
+			
+			local direction = (targetPos - rootPart.Position).Unit
+			local distance = (targetPos - rootPart.Position).Magnitude
+			
+			if distance > 5 then
+				local speed = math.min(flySpeed, distance * 2)
+				bv.Velocity = direction * speed
+				bg.CFrame = CFrame.new(rootPart.Position, rootPart.Position + direction * Vector3.new(1,0,1))
+			else
+				bv.Velocity = Vector3.new(0, 0, 0)
+				bg.CFrame = CFrame.new(rootPart.Position, currentTargetRoot.Position)
+				triggerAoEAttack(bossPresent)
+			end
+			
+			fixedCenterPos = rootPart.Position
+		end
+		
+		-- Nếu đang chờ vào trận mới và có quái xuất hiện, thoát chờ
+		if waitingForNextStage then
+			local testEnemy, _ = findNearestEnemy(100)
+			if testEnemy then
+				waitingForNextStage = false
+				stageSearchTimer = 0
+				targetEnemy = nil -- để vòng sau tự tìm lại
+			end
+		end
+	end)
+end)
+
+-- Hàm tìm portal vào trận mới (dùng khi hết toàn bộ quái)
+function findNextStagePortal()
+	local portal = nil
+	local minDist = math.huge
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") or obj:IsA("Model") then
+			local name = obj.Name:lower()
+			local keywords = {"portal", "teleport", "next", "enter", "lobby", "return", "stage", "dungeon", "ready", "play", "start", "continue", "mission", "boss room"}
+			for _, kw in ipairs(keywords) do
+				if name:find(kw) then
+					local pos = obj:IsA("BasePart") and obj.Position or (obj.PrimaryPart and obj.PrimaryPart.Position)
+					if pos then
+						local dist = (pos - fixedCenterPos).Magnitude
+						if dist < minDist then
+							minDist = dist
+							portal = obj
+						end
+					end
+				end
+			end
+		end
+	end
+	if not portal then
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("BasePart") and obj:FindFirstChildOfClass("ProximityPrompt") then
+				local dist = (obj.Position - fixedCenterPos).Magnitude
+				if dist < minDist then
+					minDist = dist
+					portal = obj
+				end
+			end
+		end
+	end
+	return portal
+end
