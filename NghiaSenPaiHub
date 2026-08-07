@@ -1,5 +1,5 @@
 -- ==========================================
--- IRON SOUL DUNGEON - FULL AUTO: BAY ĐẾN QUÁI, TỰ MỞ CỬA TIẾP THEO, TÙY CHỈNH TỐC ĐỘ BAY
+-- IRON SOUL DUNGEON - FULL AUTO: BAY ĐẾN QUÁI, TELE QUA CỬA, TÙY CHỈNH TỐC ĐỘ BAY
 -- (BOSS -> BAY CAO + Q,E,R | QUÁI THƯỜNG -> HẠ THẤP + E,Q)
 -- ==========================================
 
@@ -42,7 +42,7 @@ Stroke.Thickness = 2
 local Title = Instance.new("TextLabel", MainFrame)
 Title.Size = UDim2.new(1, 0, 0, 35)
 Title.BackgroundTransparency = 1
-Title.Text = "Nghĩa SenPai Hub"
+Title.Text = "⚡ FULL AUTO: TELE CỬA & ĐÁNH"
 Title.TextColor3 = Color3.fromRGB(0, 255, 120)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 12
@@ -66,7 +66,6 @@ ToggleBtn.Font = Enum.Font.GothamBold
 ToggleBtn.TextSize = 13
 Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
 
--- Tùy chỉnh tốc độ bay
 local SpeedLabel = Instance.new("TextLabel", MainFrame)
 SpeedLabel.Size = UDim2.new(0.45, 0, 0, 25)
 SpeedLabel.Position = UDim2.new(0.05, 0, 0.78, 0)
@@ -94,15 +93,13 @@ local COMBAT_HEIGHT = 10
 local groundY = nil
 local targetEnemy = nil
 local currentTargetRoot = nil
-local targetDoor = nil          -- cửa đang nhắm tới
-local doorPart = nil           -- BasePart của cửa
 local flySpeed = 100
 local waitingForNextStage = false
 local stageSearchTimer = 0
-local lastOpenedDoor = nil     -- để tránh mở lại cùng một cửa
-local doorCheckCooldown = 0    -- tránh tìm cửa liên tục
+local lastTeleportedDoor = nil
+local teleportingToDoor = false
+local doorTeleportTimer = 0
 
--- Cập nhật tốc độ
 SpeedInput.FocusLost:Connect(function(enterPressed)
 	if enterPressed then
 		local newSpeed = tonumber(SpeedInput.Text)
@@ -130,8 +127,8 @@ ToggleBtn.MouseButton1Click:Connect(function()
 		if hum then hum.PlatformStand = true end
 		targetEnemy = nil
 		currentTargetRoot = nil
-		targetDoor = nil
-		doorPart = nil
+		lastTeleportedDoor = nil
+		teleportingToDoor = false
 	else
 		ToggleBtn.Text = "Fixed Center: [ TẮT ]"
 		ToggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
@@ -210,34 +207,89 @@ local function bypassAllDoorsAndWalls()
 	end)
 end
 
--- Tìm cửa gần nhất (trong bán kính maxDist) để đi tiếp
-local function findNearestDoor(maxDist)
+-- Tìm cửa gần nhất để tele qua (cửa chưa được mở)
+local function findNextDoorForTeleport()
 	local char = LocalPlayer.Character
-	if not char then return nil, nil end
+	if not char then return nil end
 	local rootPart = char:FindFirstChild("HumanoidRootPart")
-	if not rootPart then return nil, nil end
+	if not rootPart then return nil end
 	
-	local nearestDoor = nil
-	local nearestDist = maxDist or 150
+	local bestDoor = nil
+	local bestDist = math.huge
 	
 	for _, obj in ipairs(Workspace:GetDescendants()) do
 		if obj:IsA("BasePart") then
 			local name = obj.Name:lower()
 			if name:find("door") or name:find("gate") or name:find("portal") or name:find("exit") or name:find("entrance") then
-				if obj ~= lastOpenedDoor then  -- không chọn cửa vừa mở
+				if obj ~= lastTeleportedDoor then -- không chọn cửa vừa tele qua
 					local dist = (obj.Position - rootPart.Position).Magnitude
-					if dist < nearestDist then
-						nearestDist = dist
-						nearestDoor = obj
+					-- Ưu tiên cửa xa (cửa sang phòng mới thường xa)
+					if dist > 20 and dist < bestDist then
+						bestDist = dist
+						bestDoor = obj
 					end
 				end
 			end
 		end
 	end
-	return nearestDoor, nearestDist
+	
+	-- Nếu không tìm thấy cửa xa, lấy cửa gần nhất
+	if not bestDoor then
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("BasePart") then
+				local name = obj.Name:lower()
+				if name:find("door") or name:find("gate") or name:find("portal") or name:find("exit") or name:find("entrance") then
+					if obj ~= lastTeleportedDoor then
+						local dist = (obj.Position - rootPart.Position).Magnitude
+						if dist < bestDist then
+							bestDist = dist
+							bestDoor = obj
+						end
+					end
+				end
+			end
+		end
+	end
+	
+	return bestDoor
 end
 
--- Tìm quái gần nhất trong bán kính cho trước (nếu radius nil thì tìm toàn map)
+local function findNextStagePortal()
+	local portal = nil
+	local minDist = math.huge
+	
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") or obj:IsA("Model") then
+			local name = obj.Name:lower()
+			local keywords = {"portal", "teleport", "next", "enter", "lobby", "return", "stage", "dungeon", "ready", "play", "start", "continue", "mission", "boss room"}
+			for _, kw in ipairs(keywords) do
+				if name:find(kw) then
+					local pos = obj:IsA("BasePart") and obj.Position or (obj.PrimaryPart and obj.PrimaryPart.Position)
+					if pos then
+						local dist = (pos - fixedCenterPos).Magnitude
+						if dist < minDist then
+							minDist = dist
+							portal = obj
+						end
+					end
+				end
+			end
+		end
+	end
+	if not portal then
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("BasePart") and obj:FindFirstChildOfClass("ProximityPrompt") then
+				local dist = (obj.Position - fixedCenterPos).Magnitude
+				if dist < minDist then
+					minDist = dist
+					portal = obj
+				end
+			end
+		end
+	end
+	return portal
+end
+
 local function findNearestEnemy(radius)
 	local char = LocalPlayer.Character
 	if not char then return nil, nil end
@@ -302,7 +354,22 @@ RunService.Heartbeat:Connect(function()
 			bg.Parent = rootPart
 		end
 		
-		-- 1. Nếu đang có mục tiêu quái, kiểm tra còn sống không
+		-- Nếu đang trong quá trình teleport qua cửa
+		if teleportingToDoor then
+			doorTeleportTimer = doorTeleportTimer + 1
+			bv.Velocity = Vector3.new(0, 0, 0) -- giữ yên trong lúc tele
+			
+			-- Sau 1 giây, coi như đã qua cửa, bắt đầu tìm quái
+			if doorTeleportTimer >= 60 then
+				teleportingToDoor = false
+				doorTeleportTimer = 0
+				targetEnemy = nil
+				currentTargetRoot = nil
+			end
+			return
+		end
+		
+		-- Kiểm tra mục tiêu quái còn sống không
 		if targetEnemy and currentTargetRoot then
 			local targetHum = targetEnemy:FindFirstChildOfClass("Humanoid")
 			if not targetHum or targetHum.Health <= 0 then
@@ -311,65 +378,44 @@ RunService.Heartbeat:Connect(function()
 			end
 		end
 		
-		-- 2. Nếu đang có mục tiêu cửa, xử lý bay đến cửa
-		if targetDoor and doorPart then
-			local doorPos = doorPart.Position
-			local distance = (doorPos - rootPart.Position).Magnitude
-			
-			if distance > 5 then
-				-- Bay đến cửa với tốc độ tùy chỉnh
-				local direction = (doorPos - rootPart.Position).Unit
-				local speed = math.min(flySpeed, distance * 2)
-				bv.Velocity = direction * speed
-				bg.CFrame = CFrame.new(rootPart.Position, rootPart.Position + direction * Vector3.new(1,0,1))
-			else
-				-- Đã đến cửa: dừng lại, mở cửa nếu có prompt/click
-				bv.Velocity = Vector3.new(0, 0, 0)
-				-- Kích hoạt mở cửa
-				pcall(function()
-					local prompt = doorPart:FindFirstChildOfClass("ProximityPrompt")
-					if prompt then fireproximityprompt(prompt) end
-					local click = doorPart:FindFirstChildOfClass("ClickDetector")
-					if click then fireclickdetector(click) end
-				end)
-				-- Đánh dấu đã mở cửa này
-				lastOpenedDoor = doorPart
-				-- Hủy mục tiêu cửa, chờ tìm quái mới
-				targetDoor = nil
-				doorPart = nil
-				-- Đợi một chút để cửa mở và phòng mới load
-				task.wait(0.5)
-			end
-			return -- thoát khỏi Heartbeat lần này, tập trung vào cửa
-		end
-		
-		-- 3. Nếu chưa có mục tiêu quái
+		-- Tìm mục tiêu quái
 		if not targetEnemy then
-			-- Thử tìm quái trong phòng hiện tại (bán kính 70)
 			targetEnemy, currentTargetRoot = findNearestEnemy(70)
-			
 			if not targetEnemy then
-				-- Không còn quái trong phòng -> tìm cửa tiếp theo để mở
-				local door, doorDist = findNearestDoor(150)
-				if door and door ~= lastOpenedDoor then
-					-- Có cửa mới, set làm mục tiêu
-					targetDoor = door
-					doorPart = door
-					-- Đặt lại groundY để bay đến cửa không bị sai độ cao
-					groundY = door.Position.Y
+				-- Không còn quái trong phòng -> TÌM CỬA ĐỂ TELE QUA
+				local door = findNextDoorForTeleport()
+				if door then
+					-- Mở cửa bằng F trước khi tele
+					pcall(function()
+						VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.F, false, game)
+						task.wait(0.1)
+						VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.F, false, game)
+					end)
+					
+					-- Teleport qua cửa: đưa nhân vật ra phía sau cửa 10 studs
+					local doorCFrame = door.CFrame
+					local behindDoor = doorCFrame * CFrame.new(0, 0, 10) -- ra sau cửa 10 studs
+					rootPart.CFrame = behindDoor
+					
+					-- Cập nhật vị trí
+					fixedCenterPos = rootPart.Position
+					groundY = rootPart.Position.Y
+					
+					-- Đánh dấu cửa đã tele qua
+					lastTeleportedDoor = door
+					teleportingToDoor = true
+					doorTeleportTimer = 0
+					
 					-- Xóa mục tiêu quái cũ
 					targetEnemy = nil
 					currentTargetRoot = nil
 					return
 				else
-					-- Không có cửa (hoặc chỉ có cửa đã mở) -> tìm quái toàn map
+					-- Không có cửa -> tìm quái toàn map
 					targetEnemy, currentTargetRoot = findNearestEnemy()
-					if targetEnemy then
-						-- Đã tìm thấy quái ở đâu đó, xóa cờ chờ
-						waitingForNextStage = false
-						stageSearchTimer = 0
-					else
-						-- Hoàn toàn không còn quái -> tìm portal vào trận mới (cuối map)
+					if not targetEnemy then
+						-- Hết quái toàn map
+						bv.Velocity = Vector3.new(0, 0, 0)
 						stageSearchTimer = stageSearchTimer + 1
 						if stageSearchTimer >= 5 then
 							local portal = findNextStagePortal()
@@ -389,20 +435,18 @@ RunService.Heartbeat:Connect(function()
 									stageSearchTimer = 0
 								end
 							else
-								-- Không tìm thấy portal, bay về spawn mặc định (0, 100, 0)
 								fixedCenterPos = Vector3.new(0, 100, 0)
 								rootPart.CFrame = CFrame.new(fixedCenterPos)
 								stageSearchTimer = 0
 							end
 						end
-						bv.Velocity = Vector3.new(0, 0, 0)
 						return
 					end
 				end
 			end
 		end
 		
-		-- 4. Xử lý khi có mục tiêu quái
+		-- Bay đến quái và đánh
 		if targetEnemy and currentTargetRoot then
 			waitingForNextStage = false
 			stageSearchTimer = 0
@@ -429,50 +473,13 @@ RunService.Heartbeat:Connect(function()
 			fixedCenterPos = rootPart.Position
 		end
 		
-		-- Nếu đang chờ vào trận mới và có quái xuất hiện, thoát chờ
+		-- Thoát trạng thái chờ nếu có quái mới
 		if waitingForNextStage then
 			local testEnemy, _ = findNearestEnemy(100)
 			if testEnemy then
 				waitingForNextStage = false
 				stageSearchTimer = 0
-				targetEnemy = nil -- để vòng sau tự tìm lại
 			end
 		end
 	end)
 end)
-
--- Hàm tìm portal vào trận mới (dùng khi hết toàn bộ quái)
-function findNextStagePortal()
-	local portal = nil
-	local minDist = math.huge
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj:IsA("BasePart") or obj:IsA("Model") then
-			local name = obj.Name:lower()
-			local keywords = {"portal", "teleport", "next", "enter", "lobby", "return", "stage", "dungeon", "ready", "play", "start", "continue", "mission", "boss room"}
-			for _, kw in ipairs(keywords) do
-				if name:find(kw) then
-					local pos = obj:IsA("BasePart") and obj.Position or (obj.PrimaryPart and obj.PrimaryPart.Position)
-					if pos then
-						local dist = (pos - fixedCenterPos).Magnitude
-						if dist < minDist then
-							minDist = dist
-							portal = obj
-						end
-					end
-				end
-			end
-		end
-	end
-	if not portal then
-		for _, obj in ipairs(Workspace:GetDescendants()) do
-			if obj:IsA("BasePart") and obj:FindFirstChildOfClass("ProximityPrompt") then
-				local dist = (obj.Position - fixedCenterPos).Magnitude
-				if dist < minDist then
-					minDist = dist
-					portal = obj
-				end
-			end
-		end
-	end
-	return portal
-end
