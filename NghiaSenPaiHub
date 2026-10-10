@@ -1,6 +1,6 @@
 -- ==========================================
--- IRON SOUL DUNGEON - FULL MAP RAID: XUYÊN TƯỜNG, NÉ KHI QUÁI GẦN SKILL
--- AUTO FARM SIÊU TỐC - TỰ ĐỘNG QUA CỔNG
+-- IRON SOUL DUNGEON - FULL SCRIPT v4.0
+-- Key dùng 1 lần - Tắt farm sạch - Menu không cuốn chuột
 -- ==========================================
 
 local Players = game:GetService("Players")
@@ -15,531 +15,23 @@ local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 
--- ==========================================
--- HỆ THỐNG KEY
--- ==========================================
-local KEY_STORAGE_FILE = "IronSoul_KeyStorage.json"
-local KEY_FILE = "IronSoul_KeyData.json"
+-- BIẾN UI
+local ScreenGui, MainFrame, KeyFrame
+local MasterBtn, WallToggleBtn
+local SpeedInput, HeightInput, DodgeInput
+local KeyTimeLabel, StatusLabel
+local KeyInput, KeyStatus, KeySubmitBtn
+
+-- BIẾN TRẠNG THÁI
+local isFarmActive = false
+local isSpeedMode = false
+local isWallHackOn = true
 local isKeyValid = false
 local keyEndTime = 0
 local timeCheckConnection = nil
-local kickNotificationShown = false
 
-local function readFile(filename)
-	local success, content = pcall(function()
-		if syn and syn_io then
-			if syn_io.exists(filename) then
-				return syn_io.read(filename)
-			end
-		elseif isfile then
-			if isfile(filename) then
-				return readfile(filename)
-			end
-		end
-		return nil
-	end)
-	
-	if success and content then
-		return content
-	end
-	return nil
-end
-
-local function writeFile(filename, content)
-	pcall(function()
-		if syn and syn_io then
-			syn_io.write(filename, content)
-		elseif writefile then
-			writefile(filename, content)
-		end
-	end)
-end
-
-local function loadKeyStorage()
-	local content = readFile(KEY_STORAGE_FILE)
-	if content then
-		local success, data = pcall(HttpService.JSONDecode, HttpService, content)
-		if success and type(data) == "table" then
-			return data
-		end
-	end
-	return {keys = {}}
-end
-
-local function saveKeyStorage(data)
-	writeFile(KEY_STORAGE_FILE, HttpService:JSONEncode(data))
-end
-
-local function saveKeyData(data)
-	writeFile(KEY_FILE, HttpService:JSONEncode(data))
-end
-
-local function loadKeyData()
-	local content = readFile(KEY_FILE)
-	if content then
-		local success, data = pcall(HttpService.JSONDecode, HttpService, content)
-		if success then
-			return data
-		end
-	end
-	return nil
-end
-
-local function validateKey(inputKey)
-	local storage = loadKeyStorage()
-	local keyData = storage.keys[inputKey]
-	
-	if not keyData then
-		return false, "Key khong hop le! Vui long kiem tra lai."
-	end
-	
-	if keyData.used and keyData.usedBy ~= LocalPlayer.Name then
-		return false, "Key nay da duoc su dung boi: " .. (keyData.usedBy or "?")
-	end
-	
-	keyData.used = true
-	keyData.usedBy = LocalPlayer.Name
-	keyData.usedAt = os.time()
-	storage.keys[inputKey] = keyData
-	saveKeyStorage(storage)
-	
-	local endTime = os.time() + (keyData.duration * 60)
-	local data = {
-		key = inputKey,
-		endTime = endTime,
-		keyName = keyData.type or "Key",
-		duration = keyData.duration,
-		activatedAt = os.time()
-	}
-	saveKeyData(data)
-	
-	isKeyValid = true
-	keyEndTime = endTime
-	kickNotificationShown = false
-	
-	print(string.format("[IronSoul] Key kich hoat! Het han luc: %s", os.date("%H:%M:%S %d/%m/%Y", endTime)))
-	return true, string.format("Key [%s] da kich hoat thanh cong!", keyData.type or "?")
-end
-
-local function kickPlayer()
-	if kickNotificationShown then return end
-	kickNotificationShown = true
-	
-	isFarmActive = false
-	isSpeedMode = false
-	isAutoPortal = false
-	
-	if ToggleBtn then
-		ToggleBtn.Text = "Auto Farm: [ TAT ]"
-		ToggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-	end
-	if SpeedBtn then
-		SpeedBtn.Text = "Speed Mode: [ TAT ]"
-		SpeedBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-	end
-	if PortalBtn then
-		PortalBtn.Text = "Auto Portal: [ TAT ]"
-		PortalBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-	end
-	
-	pcall(function()
-		local char = LocalPlayer.Character
-		if char then
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			if hum then hum.PlatformStand = false end
-			local root = char:FindFirstChild("HumanoidRootPart")
-			if root then
-				if root:FindFirstChild("FarmFlyVel") then root.FarmFlyVel:Destroy() end
-				if root:FindFirstChild("FarmFlyGyro") then root.FarmFlyGyro:Destroy() end
-			end
-		end
-	end)
-	
-	pcall(function()
-		LocalPlayer:Kick("⏰ Key da het han!\nVui long nhap key moi de tiep tuc su dung.")
-	end)
-end
-
--- ==========================================
--- KHAI BÁO BIẾN GIAO DIỆN
--- ==========================================
-local ScreenGui, KeyFrame, MainFrame
-local KeyInput, KeyStatus, KeySubmitBtn
-local ToggleBtn, SpeedBtn, PortalBtn, WallToggleBtn
-local SpeedInput, HeightInput, DodgeInput
-local KeyTimeLabel
-
-local function startTimeCheck()
-	if timeCheckConnection then
-		timeCheckConnection:Disconnect()
-	end
-	
-	timeCheckConnection = RunService.Heartbeat:Connect(function()
-		if isKeyValid and keyEndTime > 0 then
-			if os.time() >= keyEndTime then
-				isKeyValid = false
-				keyEndTime = 0
-				saveKeyData({})
-				print("[IronSoul] Key da het han! Dang kick nguoi choi...")
-				
-				pcall(function()
-					MainFrame.Visible = false
-					KeyFrame.Visible = true
-					KeyStatus.Text = "⏰ Key da het han! Vui long nhap key moi."
-					KeyStatus.TextColor3 = Color3.fromRGB(255, 150, 50)
-				end)
-				
-				if timeCheckConnection then
-					timeCheckConnection:Disconnect()
-					timeCheckConnection = nil
-				end
-				
-				kickPlayer()
-			end
-		end
-	end)
-end
-
--- ==========================================
--- TẠO GIAO DIỆN
--- ==========================================
-local success, parent = pcall(function() return CoreGui end)
-if not success or not parent then parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-if parent:FindFirstChild("IronSoulCenterHub") then 
-	parent.IronSoulCenterHub:Destroy() 
-end
-
-ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "IronSoulCenterHub"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.DisplayOrder = 2147483647
-ScreenGui.Parent = parent
-
--- FRAME NHẬP KEY
-KeyFrame = Instance.new("Frame", ScreenGui)
-KeyFrame.Size = UDim2.new(0, 450, 0, 220)
-KeyFrame.Position = UDim2.new(0.5, -225, 0.35, -110)
-KeyFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 35)
-KeyFrame.Active = true
-KeyFrame.Draggable = true
-KeyFrame.Visible = true
-
-Instance.new("UICorner", KeyFrame).CornerRadius = UDim.new(0, 12)
-local keyStroke = Instance.new("UIStroke", KeyFrame)
-keyStroke.Color = Color3.fromRGB(0, 200, 255)
-keyStroke.Thickness = 2
-
-local KeyTitle = Instance.new("TextLabel", KeyFrame)
-KeyTitle.Size = UDim2.new(1, 0, 0, 40)
-KeyTitle.Position = UDim2.new(0, 0, 0, 10)
-KeyTitle.BackgroundTransparency = 1
-KeyTitle.Text = "🔑 NHAP KEY - NghiaSenPai hub"
-KeyTitle.TextColor3 = Color3.fromRGB(0, 200, 255)
-KeyTitle.Font = Enum.Font.GothamBold
-KeyTitle.TextSize = 18
-
-local KeyFormatLabel = Instance.new("TextLabel", KeyFrame)
-KeyFormatLabel.Size = UDim2.new(1, 0, 0, 18)
-KeyFormatLabel.Position = UDim2.new(0, 0, 0, 48)
-KeyFormatLabel.BackgroundTransparency = 1
-KeyFormatLabel.Text = "Format: IRON-XXXXXXXXXXXX"
-KeyFormatLabel.TextColor3 = Color3.fromRGB(150, 150, 180)
-KeyFormatLabel.Font = Enum.Font.Gotham
-KeyFormatLabel.TextSize = 11
-
-KeyInput = Instance.new("TextBox", KeyFrame)
-KeyInput.Size = UDim2.new(0.85, 0, 0, 40)
-KeyInput.Position = UDim2.new(0.075, 0, 0.35, 0)
-KeyInput.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
-KeyInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-KeyInput.Font = Enum.Font.Gotham
-KeyInput.TextSize = 16
-KeyInput.PlaceholderText = "Nhap key vao day..."
-KeyInput.Text = ""
-Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 8)
-
-KeyStatus = Instance.new("TextLabel", KeyFrame)
-KeyStatus.Size = UDim2.new(0.85, 0, 0, 25)
-KeyStatus.Position = UDim2.new(0.075, 0, 0.56, 0)
-KeyStatus.BackgroundTransparency = 1
-KeyStatus.Text = ""
-KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
-KeyStatus.Font = Enum.Font.Gotham
-KeyStatus.TextSize = 12
-
-KeySubmitBtn = Instance.new("TextButton", KeyFrame)
-KeySubmitBtn.Size = UDim2.new(0.85, 0, 0, 45)
-KeySubmitBtn.Position = UDim2.new(0.075, 0, 0.70, 0)
-KeySubmitBtn.BackgroundColor3 = Color3.fromRGB(0, 180, 240)
-KeySubmitBtn.Text = "XAC NHAN KEY"
-KeySubmitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-KeySubmitBtn.Font = Enum.Font.GothamBold
-KeySubmitBtn.TextSize = 16
-Instance.new("UICorner", KeySubmitBtn).CornerRadius = UDim.new(0, 8)
-
--- FRAME MENU CHÍNH (MỞ RỘNG THÊM CHỨC NĂNG)
-MainFrame = Instance.new("Frame", ScreenGui)
-MainFrame.Size = UDim2.new(0, 320, 0, 380)
-MainFrame.Position = UDim2.new(0.05, 0, 0.25, 0)
-MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
-MainFrame.Active = true
-MainFrame.Draggable = true
-MainFrame.Visible = false
-
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
-local Stroke = Instance.new("UIStroke", MainFrame)
-Stroke.Color = Color3.fromRGB(0, 255, 120)
-Stroke.Thickness = 2
-
-local Title = Instance.new("TextLabel", MainFrame)
-Title.Size = UDim2.new(1, 0, 0, 30)
-Title.BackgroundTransparency = 1
-Title.Text = "⚡NghiaSenPai Hub-(v1.21)⚡"
-Title.TextColor3 = Color3.fromRGB(0, 255, 120)
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 13
-
-local SubInfo = Instance.new("TextLabel", MainFrame)
-SubInfo.Size = UDim2.new(1, 0, 0, 18)
-SubInfo.Position = UDim2.new(0, 0, 0, 28)
-SubInfo.BackgroundTransparency = 1
-SubInfo.Text = "TAB: An/Hien Menu | Auto Farm + Speed + Portal"
-SubInfo.TextColor3 = Color3.fromRGB(150, 150, 180)
-SubInfo.Font = Enum.Font.Gotham
-SubInfo.TextSize = 9
-
-KeyTimeLabel = Instance.new("TextLabel", MainFrame)
-KeyTimeLabel.Size = UDim2.new(1, 0, 0, 18)
-KeyTimeLabel.Position = UDim2.new(0, 0, 0, 45)
-KeyTimeLabel.BackgroundTransparency = 1
-KeyTimeLabel.Text = ""
-KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 200, 50)
-KeyTimeLabel.Font = Enum.Font.GothamBold
-KeyTimeLabel.TextSize = 9
-
--- NÚT AUTO FARM
-ToggleBtn = Instance.new("TextButton", MainFrame)
-ToggleBtn.Size = UDim2.new(0.9, 0, 0, 38)
-ToggleBtn.Position = UDim2.new(0.05, 0, 0.20, 0)
-ToggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-ToggleBtn.Text = "⚔️ Auto Farm: [ TAT ]"
-ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ToggleBtn.Font = Enum.Font.GothamBold
-ToggleBtn.TextSize = 12
-Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
-
--- NÚT SPEED MODE (ĐÁNH CỰC NHANH + BAY CỰC NHANH)
-SpeedBtn = Instance.new("TextButton", MainFrame)
-SpeedBtn.Size = UDim2.new(0.9, 0, 0, 38)
-SpeedBtn.Position = UDim2.new(0.05, 0, 0.31, 0)
-SpeedBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-SpeedBtn.Text = "⚡ Speed Mode: [ TAT ]"
-SpeedBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBtn.Font = Enum.Font.GothamBold
-SpeedBtn.TextSize = 12
-Instance.new("UICorner", SpeedBtn).CornerRadius = UDim.new(0, 8)
-
--- NÚT AUTO PORTAL (TỰ ĐỘNG QUA CỔNG)
-PortalBtn = Instance.new("TextButton", MainFrame)
-PortalBtn.Size = UDim2.new(0.9, 0, 0, 38)
-PortalBtn.Position = UDim2.new(0.05, 0, 0.42, 0)
-PortalBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-PortalBtn.Text = "🌀 Auto Portal(Not) : [ TAT ]"
-PortalBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-PortalBtn.Font = Enum.Font.GothamBold
-PortalBtn.TextSize = 12
-Instance.new("UICorner", PortalBtn).CornerRadius = UDim.new(0, 8)
-
--- NÚT XUYÊN TƯỜNG
-WallToggleBtn = Instance.new("TextButton", MainFrame)
-WallToggleBtn.Size = UDim2.new(0.9, 0, 0, 30)
-WallToggleBtn.Position = UDim2.new(0.05, 0, 0.53, 0)
-WallToggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 180)
-WallToggleBtn.Text = "🧱 Xuyen Tuong: [ BAT ]"
-WallToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-WallToggleBtn.Font = Enum.Font.GothamBold
-WallToggleBtn.TextSize = 11
-Instance.new("UICorner", WallToggleBtn).CornerRadius = UDim.new(0, 5)
-
--- CÀI ĐẶT TỐC ĐỘ BAY
-local SpeedLabel = Instance.new("TextLabel", MainFrame)
-SpeedLabel.Size = UDim2.new(0.55, 0, 0, 22)
-SpeedLabel.Position = UDim2.new(0.05, 0, 0.63, 0)
-SpeedLabel.BackgroundTransparency = 1
-SpeedLabel.Text = "Toc do bay (studs/s):"
-SpeedLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-SpeedLabel.Font = Enum.Font.Gotham
-SpeedLabel.TextSize = 10
-
-SpeedInput = Instance.new("TextBox", MainFrame)
-SpeedInput.Size = UDim2.new(0.38, 0, 0, 22)
-SpeedInput.Position = UDim2.new(0.57, 0, 0.63, 0)
-SpeedInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-SpeedInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedInput.Font = Enum.Font.Gotham
-SpeedInput.TextSize = 11
-SpeedInput.Text = "200"
-SpeedInput.PlaceholderText = "200"
-Instance.new("UICorner", SpeedInput).CornerRadius = UDim.new(0, 5)
-
--- CÀI ĐẶT ĐỘ CAO ĐÁNH
-local HeightLabel = Instance.new("TextLabel", MainFrame)
-HeightLabel.Size = UDim2.new(0.55, 0, 0, 22)
-HeightLabel.Position = UDim2.new(0.05, 0, 0.70, 0)
-HeightLabel.BackgroundTransparency = 1
-HeightLabel.Text = "Do cao danh (studs):"
-HeightLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-HeightLabel.Font = Enum.Font.Gotham
-HeightLabel.TextSize = 10
-
-HeightInput = Instance.new("TextBox", MainFrame)
-HeightInput.Size = UDim2.new(0.38, 0, 0, 22)
-HeightInput.Position = UDim2.new(0.57, 0, 0.70, 0)
-HeightInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-HeightInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-HeightInput.Font = Enum.Font.Gotham
-HeightInput.TextSize = 11
-HeightInput.Text = "10"
-HeightInput.PlaceholderText = "10"
-Instance.new("UICorner", HeightInput).CornerRadius = UDim.new(0, 5)
-
--- CÀI ĐẶT ĐỘ CAO NÉ
-local DodgeLabel = Instance.new("TextLabel", MainFrame)
-DodgeLabel.Size = UDim2.new(0.55, 0, 0, 22)
-DodgeLabel.Position = UDim2.new(0.05, 0, 0.77, 0)
-DodgeLabel.BackgroundTransparency = 1
-DodgeLabel.Text = "Do cao ne (studs):"
-DodgeLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-DodgeLabel.Font = Enum.Font.Gotham
-DodgeLabel.TextSize = 10
-
-DodgeInput = Instance.new("TextBox", MainFrame)
-DodgeInput.Size = UDim2.new(0.38, 0, 0, 22)
-DodgeInput.Position = UDim2.new(0.57, 0, 0.77, 0)
-DodgeInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-DodgeInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-DodgeInput.Font = Enum.Font.Gotham
-DodgeInput.TextSize = 11
-DodgeInput.Text = "60"
-DodgeInput.PlaceholderText = "60"
-Instance.new("UICorner", DodgeInput).CornerRadius = UDim.new(0, 5)
-
--- TRẠNG THÁI HIỂN THỊ
-local StatusLabel = Instance.new("TextLabel", MainFrame)
-StatusLabel.Size = UDim2.new(0.9, 0, 0, 30)
-StatusLabel.Position = UDim2.new(0.05, 0, 0.85, 0)
-StatusLabel.BackgroundTransparency = 1
-StatusLabel.Text = "🚀 San sang chien dau!"
-StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 200)
-StatusLabel.Font = Enum.Font.GothamBold
-StatusLabel.TextSize = 11
-
--- ==========================================
--- HÀM ONKEYVALIDATED
--- ==========================================
-local function onKeyValidated()
-	KeyStatus.TextColor3 = Color3.fromRGB(100, 255, 100)
-	task.wait(0.5)
-	KeyFrame.Visible = false
-	MainFrame.Visible = true
-	startTimeCheck()
-end
-
--- ==========================================
--- EVENT HANDLERS
--- ==========================================
-KeySubmitBtn.MouseButton1Click:Connect(function()
-	local inputKey = KeyInput.Text:upper()
-	if inputKey == "" then
-		KeyStatus.Text = "⚠️ Vui long nhap key!"
-		KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
-		return
-	end
-	
-	local success, message = validateKey(inputKey)
-	KeyStatus.Text = message
-	if success then
-		onKeyValidated()
-	else
-		KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
-	end
-end)
-
-KeyInput.FocusLost:Connect(function(enterPressed)
-	if enterPressed then
-		local inputKey = KeyInput.Text:upper()
-		if inputKey == "" then
-			KeyStatus.Text = "⚠️ Vui long nhap key!"
-			KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
-			return
-		end
-		
-		local success, message = validateKey(inputKey)
-		KeyStatus.Text = message
-		if success then
-			onKeyValidated()
-		else
-			KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
-		end
-	end
-end)
-
--- ==========================================
--- CẬP NHẬT THỜI GIAN KEY
--- ==========================================
-local function updateKeyTimeDisplay()
-	if not isKeyValid or keyEndTime <= 0 then
-		KeyTimeLabel.Text = "⏰ Key: Khong co hieu luc"
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-		return
-	end
-	
-	local remaining = keyEndTime - os.time()
-	if remaining <= 0 then
-		KeyTimeLabel.Text = "⏰ Key: Da het han"
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-		return
-	end
-	
-	if remaining < 10 then
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
-	elseif remaining < 30 then
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
-	elseif remaining < 300 then
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 120, 50)
-	elseif remaining < 600 then
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 150, 50)
-	else
-		KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 200, 50)
-	end
-	
-	local minutes = math.floor(remaining / 60)
-	local seconds = math.floor(remaining % 60)
-	
-	if minutes >= 1440 then
-		local days = math.floor(minutes / 1440)
-		local hours = math.floor((minutes % 1440) / 60)
-		KeyTimeLabel.Text = string.format("⏰ Key con: %d ngay %d gio", days, hours)
-	elseif minutes >= 60 then
-		local hours = math.floor(minutes / 60)
-		local mins = minutes % 60
-		KeyTimeLabel.Text = string.format("⏰ Key con: %d gio %d phut", hours, mins)
-	elseif minutes >= 1 then
-		KeyTimeLabel.Text = string.format("⏰ Key con: %d phut %d giay", minutes, seconds)
-	else
-		KeyTimeLabel.Text = string.format("⏰ Key con: %d giay", seconds)
-	end
-end
-
--- ==========================================
--- BIẾN FARM NÂNG CAO
--- ==========================================
-local isFarmActive = false
-local isSpeedMode = false
-local isAutoPortal = false
-local isWallHackOn = true
-local flySpeed = 200  -- Tăng mặc định lên 200
+-- BIẾN FARM
+local flySpeed = 200
 local flyHeight = 10
 local dodgeHeight = 60
 local dodgeRange = 15
@@ -551,480 +43,900 @@ local dodgeDuration = 30
 local dodgeCooldown = 0
 local dodgeCooldownTime = 60
 local lastSkillTime = 0
-local skillCooldown = 0.1  -- Giảm cooldown skill xuống 0.1s để đánh nhanh hơn
-local attackSpeed = 0.02  -- Tốc độ đánh siêu nhanh
-local lastPortalCheck = 0
-local portalCheckInterval = 2
+local skillCooldown = 0.1
+local attackSpeed = 0.02
+-- ==========================================
+-- HỆ THỐNG KEY - DÙNG 1 LẦN
+-- ==========================================
+local KEY_TIME_FILE = "IronSoul_KeyTime.json"
+local KEY_USED_FILE = "IronSoul_UsedKeys.json"
+
+local function loadSavedTime()
+    local content = nil
+    pcall(function()
+        if isfile and isfile(KEY_TIME_FILE) then
+            content = readfile(KEY_TIME_FILE)
+        elseif syn and syn_io and syn_io.exists(KEY_TIME_FILE) then
+            content = syn_io.read(KEY_TIME_FILE)
+        end
+    end)
+    if content and content ~= "" then
+        local ok, data = pcall(HttpService.JSONDecode, HttpService, content)
+        if ok and type(data) == "table" and data.endTime then
+            return data
+        end
+    end
+    return nil
+end
+
+local function saveTime(endTime)
+    local data = HttpService:JSONEncode({
+        endTime = endTime,
+        savedAt = os.time()
+    })
+    pcall(function()
+        if writefile then
+            writefile(KEY_TIME_FILE, data)
+        elseif syn and syn_io then
+            syn_io.write(KEY_TIME_FILE, data)
+        end
+    end)
+end
+
+local function clearSavedTime()
+    pcall(function()
+        if delfile then
+            delfile(KEY_TIME_FILE)
+        elseif syn and syn_io and syn_io.exists(KEY_TIME_FILE) then
+            syn_io.write(KEY_TIME_FILE, "")
+        end
+    end)
+end
+
+local function loadUsedKeys()
+    local content = nil
+    pcall(function()
+        if isfile and isfile(KEY_USED_FILE) then
+            content = readfile(KEY_USED_FILE)
+        elseif syn and syn_io and syn_io.exists(KEY_USED_FILE) then
+            content = syn_io.read(KEY_USED_FILE)
+        end
+    end)
+    if content and content ~= "" then
+        local ok, data = pcall(HttpService.JSONDecode, HttpService, content)
+        if ok and type(data) == "table" then
+            return data
+        end
+    end
+    return {}
+end
+
+local function saveUsedKeys(data)
+    pcall(function()
+        local encoded = HttpService:JSONEncode(data)
+        if writefile then
+            writefile(KEY_USED_FILE, encoded)
+        elseif syn and syn_io then
+            syn_io.write(KEY_USED_FILE, encoded)
+        end
+    end)
+end
+
+local function markKeyUsed(key)
+    local used = loadUsedKeys()
+    used[key] = {
+        usedAt = os.time(),
+        usedBy = LocalPlayer.Name,
+        userId = LocalPlayer.UserId
+    }
+    saveUsedKeys(used)
+end
+
+local function isKeyUsed(key)
+    local used = loadUsedKeys()
+    return used[key] ~= nil
+end
+
+local function validateKey(inputKey)
+    if inputKey == "" then
+        return false, "Vui lòng nhập key!"
+    end
+    
+    -- KIỂM TRA KEY ĐÃ DÙNG CHƯA (dùng 1 lần)
+    if isKeyUsed(inputKey) then
+        return false, "❌ Key này đã được sử dụng rồi!"
+    end
+    
+    -- Đọc file key storage (admin tạo)
+    local storage = nil
+    pcall(function()
+        if isfile and isfile("IronSoul_KeyStorage.json") then
+            local content = readfile("IronSoul_KeyStorage.json")
+            storage = HttpService:JSONDecode(content)
+        elseif syn and syn_io and syn_io.exists("IronSoul_KeyStorage.json") then
+            local content = syn_io.read("IronSoul_KeyStorage.json")
+            storage = HttpService:JSONDecode(content)
+        end
+    end)
+    
+    -- Không có storage → cấp 1 phút
+    if not storage or not storage.keys then
+        markKeyUsed(inputKey)
+        keyEndTime = os.time() + 60
+        saveTime(keyEndTime)
+        isKeyValid = true
+        return true, "✅ Key hợp lệ (1 phút)!"
+    end
+    
+    local keyData = storage.keys[inputKey]
+    if not keyData then
+        return false, "❌ Key không tồn tại!"
+    end
+    
+    if keyData.used then
+        return false, "❌ Key đã dùng bởi: " .. (keyData.usedBy or "?")
+    end
+    
+    keyData.used = true
+    keyData.usedBy = LocalPlayer.Name
+    keyData.usedAt = os.time()
+    storage.keys[inputKey] = keyData
+    
+    pcall(function()
+        local encoded = HttpService:JSONEncode(storage)
+        if writefile then
+            writefile("IronSoul_KeyStorage.json", encoded)
+        elseif syn and syn_io then
+            syn_io.write("IronSoul_KeyStorage.json", encoded)
+        end
+    end)
+    
+    markKeyUsed(inputKey)
+    
+    local durationMinutes = keyData.duration or 1
+    keyEndTime = os.time() + (durationMinutes * 60)
+    saveTime(keyEndTime)
+    isKeyValid = true
+    return true, "✅ Key hợp lệ! (" .. durationMinutes .. " phút)"
+end
+-- ==========================================
+-- KIỂM TRA THỜI GIAN
+-- ==========================================
+local function startTimeCheck()
+    if timeCheckConnection then
+        timeCheckConnection:Disconnect()
+    end
+    
+    timeCheckConnection = RunService.Heartbeat:Connect(function()
+        if isKeyValid and keyEndTime > 0 then
+            if os.time() >= keyEndTime then
+                isKeyValid = false
+                keyEndTime = 0
+                clearSavedTime()
+                print("[IronSoul] ⏰ Hết thời gian! Ẩn menu...")
+                
+                if MainFrame then MainFrame.Visible = false end
+                
+                isFarmActive = false
+                isSpeedMode = false
+                targetEnemy = nil
+                currentTargetRoot = nil
+                isDodging = false
+                
+                pcall(function()
+                    local char = LocalPlayer.Character
+                    if not char then return end
+                    
+                    for _, obj in ipairs(char:GetDescendants()) do
+                        if obj:IsA("BodyVelocity") or obj:IsA("BodyGyro") 
+                            or obj:IsA("BodyForce") or obj:IsA("BodyThrust")
+                            or obj:IsA("BodyPosition") or obj:IsA("BodyAngularVelocity") then
+                            obj:Destroy()
+                        end
+                    end
+                    
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if hum then 
+                        hum.PlatformStand = false
+                        hum:ChangeState(Enum.HumanoidStateType.Running)
+                    end
+                    
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    if root then
+                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                        root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                    end
+                end)
+                
+                if KeyFrame then KeyFrame.Visible = true end
+                
+                if timeCheckConnection then
+                    timeCheckConnection:Disconnect()
+                    timeCheckConnection = nil
+                end
+            end
+        end
+    end)
+end
 
 -- ==========================================
--- EVENT HANDLERS MENU NÂNG CAO
+-- SCREEN GUI
 -- ==========================================
-SpeedInput.FocusLost:Connect(function(enterPressed)
-	if enterPressed then
-		local newSpeed = tonumber(SpeedInput.Text)
-		if newSpeed and newSpeed > 0 then
-			flySpeed = newSpeed
-			if isSpeedMode then
-				flySpeed = newSpeed * 2  -- Speed mode nhân đôi tốc độ
-			end
-		else
-			SpeedInput.Text = tostring(flySpeed)
-		end
-	end
+local success, parent = pcall(function() return CoreGui end)
+if not success or not parent then parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+if parent:FindFirstChild("IronSoulCenterHub") then 
+    parent.IronSoulCenterHub:Destroy() 
+end
+
+ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "IronSoulCenterHub"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 2147483647
+ScreenGui.Parent = parent
+-- ==========================================
+-- MAIN FRAME (menu chính)
+-- ==========================================
+MainFrame = Instance.new("Frame", ScreenGui)
+MainFrame.Size = UDim2.new(0, 320, 0, 400)
+MainFrame.Position = UDim2.new(0.05, 0, 0.25, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+MainFrame.Active = true
+MainFrame.Draggable = false
+MainFrame.Visible = false
+
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+local Stroke = Instance.new("UIStroke", MainFrame)
+Stroke.Color = Color3.fromRGB(0, 255, 120)
+Stroke.Thickness = 2
+
+-- TITLE BAR (kéo riêng)
+local TitleBar = Instance.new("Frame", MainFrame)
+TitleBar.Size = UDim2.new(1, 0, 0, 35)
+TitleBar.Position = UDim2.new(0, 0, 0, 0)
+TitleBar.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
+TitleBar.Active = true
+Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 10)
+
+local Title = Instance.new("TextLabel", TitleBar)
+Title.Size = UDim2.new(1, -40, 1, 0)
+Title.Position = UDim2.new(0, 5, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "⚡ IronSoul Hub (v4.0) ⚡"
+Title.TextColor3 = Color3.fromRGB(0, 255, 120)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+
+local CloseBtn = Instance.new("TextButton", TitleBar)
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -32, 0, 4)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 12
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+CloseBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
 end)
 
-HeightInput.FocusLost:Connect(function(enterPressed)
-	if enterPressed then
-		local newHeight = tonumber(HeightInput.Text)
-		if newHeight and newHeight > 0 then
-			flyHeight = newHeight
-		else
-			HeightInput.Text = tostring(flyHeight)
-		end
-	end
+-- LOGIC KÉO TITLE BAR
+local dragging = false
+local dragStart, startPos
+
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = MainFrame.Position
+    end
 end)
 
-DodgeInput.FocusLost:Connect(function(enterPressed)
-	if enterPressed then
-		local newDodge = tonumber(DodgeInput.Text)
-		if newDodge and newDodge > 0 then
-			dodgeHeight = newDodge
-		else
-			DodgeInput.Text = tostring(dodgeHeight)
-		end
-	end
+TitleBar.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement 
+        or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        MainFrame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
 end)
 
-WallToggleBtn.MouseButton1Click:Connect(function()
-	isWallHackOn = not isWallHackOn
-	if isWallHackOn then
-		WallToggleBtn.Text = "🧱 Xuyen Tuong: [ BAT ]"
-		WallToggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 180)
-	else
-		WallToggleBtn.Text = "🧱 Xuyen Tuong: [ TAT ]"
-		WallToggleBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-	end
+TitleBar.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
 end)
 
--- NÚT AUTO FARM
-ToggleBtn.MouseButton1Click:Connect(function()
-	if not isKeyValid then
-		KeyFrame.Visible = true
-		MainFrame.Visible = true
-		KeyStatus.Text = "⚠️ Vui long nhap key truoc khi su dung!"
-		KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
-		return
-	end
-	
-	isFarmActive = not isFarmActive
-	local char = LocalPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	
-	if isFarmActive then
-		ToggleBtn.Text = "⚔️ Auto Farm: [ BAT ]"
-		ToggleBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
-		if hum then hum.PlatformStand = true end
-		targetEnemy = nil
-		currentTargetRoot = nil
-		isDodging = false
-		dodgeTimer = 0
-		dodgeCooldown = 0
-		StatusLabel.Text = "⚔️ Dang Auto Farm..."
-		StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 200)
-	else
-		ToggleBtn.Text = "⚔️ Auto Farm: [ TAT ]"
-		ToggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-		if hum then hum.PlatformStand = false end
-		if root then
-			if root:FindFirstChild("FarmFlyVel") then root.FarmFlyVel:Destroy() end
-			if root:FindFirstChild("FarmFlyGyro") then root.FarmFlyGyro:Destroy() end
-		end
-		StatusLabel.Text = "💤 Dang dung yen..."
-		StatusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-	end
+-- LABEL THỜI GIAN
+KeyTimeLabel = Instance.new("TextLabel", MainFrame)
+KeyTimeLabel.Size = UDim2.new(1, 0, 0, 18)
+KeyTimeLabel.Position = UDim2.new(0, 0, 0, 38)
+KeyTimeLabel.BackgroundTransparency = 1
+KeyTimeLabel.Text = ""
+KeyTimeLabel.TextColor3 = Color3.fromRGB(255, 200, 50)
+KeyTimeLabel.Font = Enum.Font.GothamBold
+KeyTimeLabel.TextSize = 10
+
+-- NÚT MASTER
+MasterBtn = Instance.new("TextButton", MainFrame)
+MasterBtn.Size = UDim2.new(0.9, 0, 0, 45)
+MasterBtn.Position = UDim2.new(0.05, 0, 0.16, 0)
+MasterBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+MasterBtn.Text = "⚔️ AUTO FARM: [ TẮT ]"
+MasterBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MasterBtn.Font = Enum.Font.GothamBold
+MasterBtn.TextSize = 13
+Instance.new("UICorner", MasterBtn).CornerRadius = UDim.new(0, 8)
+
+-- NÚT XUYÊN TƯỜNG
+WallToggleBtn = Instance.new("TextButton", MainFrame)
+WallToggleBtn.Size = UDim2.new(0.9, 0, 0, 30)
+WallToggleBtn.Position = UDim2.new(0.05, 0, 0.28, 0)
+WallToggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 180)
+WallToggleBtn.Text = "🧱 Xuyên Tường (Không Đất): [ BẬT ]"
+WallToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+WallToggleBtn.Font = Enum.Font.GothamBold
+WallToggleBtn.TextSize = 10
+Instance.new("UICorner", WallToggleBtn).CornerRadius = UDim.new(0, 5)
+
+-- LABEL TỐC ĐỘ BAY
+local SpeedLabel = Instance.new("TextLabel", MainFrame)
+SpeedLabel.Size = UDim2.new(0.55, 0, 0, 22)
+SpeedLabel.Position = UDim2.new(0.05, 0, 0.38, 0)
+SpeedLabel.BackgroundTransparency = 1
+SpeedLabel.Text = "Tốc độ bay (studs/s):"
+SpeedLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+SpeedLabel.Font = Enum.Font.Gotham
+SpeedLabel.TextSize = 10
+
+SpeedInput = Instance.new("TextBox", MainFrame)
+SpeedInput.Size = UDim2.new(0.38, 0, 0, 22)
+SpeedInput.Position = UDim2.new(0.57, 0, 0.38, 0)
+SpeedInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+SpeedInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedInput.Font = Enum.Font.Gotham
+SpeedInput.TextSize = 11
+SpeedInput.Text = "200"
+Instance.new("UICorner", SpeedInput).CornerRadius = UDim.new(0, 5)
+
+-- LABEL ĐỘ CAO ĐÁNH
+local HeightLabel = Instance.new("TextLabel", MainFrame)
+HeightLabel.Size = UDim2.new(0.55, 0, 0, 22)
+HeightLabel.Position = UDim2.new(0.05, 0, 0.45, 0)
+HeightLabel.BackgroundTransparency = 1
+HeightLabel.Text = "Độ cao đánh (studs):"
+HeightLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+HeightLabel.Font = Enum.Font.Gotham
+HeightLabel.TextSize = 10
+
+HeightInput = Instance.new("TextBox", MainFrame)
+HeightInput.Size = UDim2.new(0.38, 0, 0, 22)
+HeightInput.Position = UDim2.new(0.57, 0, 0.45, 0)
+HeightInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+HeightInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+HeightInput.Font = Enum.Font.Gotham
+HeightInput.TextSize = 11
+HeightInput.Text = "10"
+Instance.new("UICorner", HeightInput).CornerRadius = UDim.new(0, 5)
+
+-- LABEL ĐỘ CAO NÉ
+local DodgeLabel = Instance.new("TextLabel", MainFrame)
+DodgeLabel.Size = UDim2.new(0.55, 0, 0, 22)
+DodgeLabel.Position = UDim2.new(0.05, 0, 0.52, 0)
+DodgeLabel.BackgroundTransparency = 1
+DodgeLabel.Text = "Độ cao né (studs):"
+DodgeLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+DodgeLabel.Font = Enum.Font.Gotham
+DodgeLabel.TextSize = 10
+
+DodgeInput = Instance.new("TextBox", MainFrame)
+DodgeInput.Size = UDim2.new(0.38, 0, 0, 22)
+DodgeInput.Position = UDim2.new(0.57, 0, 0.52, 0)
+DodgeInput.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+DodgeInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+DodgeInput.Font = Enum.Font.Gotham
+DodgeInput.TextSize = 11
+DodgeInput.Text = "60"
+Instance.new("UICorner", DodgeInput).CornerRadius = UDim.new(0, 5)
+
+-- STATUS
+StatusLabel = Instance.new("TextLabel", MainFrame)
+StatusLabel.Size = UDim2.new(0.9, 0, 0, 40)
+StatusLabel.Position = UDim2.new(0.05, 0, 0.62, 0)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = "🚀 Sẵn sàng!"
+StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 200)
+StatusLabel.Font = Enum.Font.GothamBold
+StatusLabel.TextSize = 11
+StatusLabel.TextWrapped = true
+-- ==========================================
+-- KEYFRAME (nhập key khi hết hạn)
+-- ==========================================
+KeyFrame = Instance.new("Frame", ScreenGui)
+KeyFrame.Size = UDim2.new(0, 400, 0, 240)
+KeyFrame.Position = UDim2.new(0.5, -200, 0.4, -120)
+KeyFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 35)
+KeyFrame.Active = true
+KeyFrame.Draggable = true
+KeyFrame.Visible = false
+Instance.new("UICorner", KeyFrame).CornerRadius = UDim.new(0, 12)
+local keyStroke = Instance.new("UIStroke", KeyFrame)
+keyStroke.Color = Color3.fromRGB(0, 200, 255)
+keyStroke.Thickness = 2
+
+local KeyTitle = Instance.new("TextLabel", KeyFrame)
+KeyTitle.Size = UDim2.new(1, 0, 0, 40)
+KeyTitle.Position = UDim2.new(0, 0, 0, 10)
+KeyTitle.BackgroundTransparency = 1
+KeyTitle.Text = "🔑 NHẬP KEY"
+KeyTitle.TextColor3 = Color3.fromRGB(0, 200, 255)
+KeyTitle.Font = Enum.Font.GothamBold
+KeyTitle.TextSize = 18
+
+local KeyFormatLabel = Instance.new("TextLabel", KeyFrame)
+KeyFormatLabel.Size = UDim2.new(1, 0, 0, 18)
+KeyFormatLabel.Position = UDim2.new(0, 0, 0, 50)
+KeyFormatLabel.BackgroundTransparency = 1
+KeyFormatLabel.Text = "Format: IRON-XXXXXXXXXXXX"
+KeyFormatLabel.TextColor3 = Color3.fromRGB(150, 150, 180)
+KeyFormatLabel.Font = Enum.Font.Gotham
+KeyFormatLabel.TextSize = 10
+
+KeyInput = Instance.new("TextBox", KeyFrame)
+KeyInput.Size = UDim2.new(0.85, 0, 0, 40)
+KeyInput.Position = UDim2.new(0.075, 0, 0.32, 0)
+KeyInput.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
+KeyInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+KeyInput.Font = Enum.Font.Gotham
+KeyInput.TextSize = 14
+KeyInput.PlaceholderText = "Nhập key..."
+KeyInput.Text = ""
+Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 8)
+
+KeyStatus = Instance.new("TextLabel", KeyFrame)
+KeyStatus.Size = UDim2.new(0.85, 0, 0, 25)
+KeyStatus.Position = UDim2.new(0.075, 0, 0.53, 0)
+KeyStatus.BackgroundTransparency = 1
+KeyStatus.Text = ""
+KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
+KeyStatus.Font = Enum.Font.Gotham
+KeyStatus.TextSize = 11
+
+KeySubmitBtn = Instance.new("TextButton", KeyFrame)
+KeySubmitBtn.Size = UDim2.new(0.85, 0, 0, 45)
+KeySubmitBtn.Position = UDim2.new(0.075, 0, 0.68, 0)
+KeySubmitBtn.BackgroundColor3 = Color3.fromRGB(0, 180, 240)
+KeySubmitBtn.Text = "XÁC NHẬN KEY"
+KeySubmitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+KeySubmitBtn.Font = Enum.Font.GothamBold
+KeySubmitBtn.TextSize = 14
+Instance.new("UICorner", KeySubmitBtn).CornerRadius = UDim.new(0, 8)
+
+-- SỰ KIỆN NHẬP KEY
+KeySubmitBtn.MouseButton1Click:Connect(function()
+    local success, message = validateKey(KeyInput.Text:upper())
+    KeyStatus.Text = message
+    if success then
+        KeyStatus.TextColor3 = Color3.fromRGB(100, 255, 100)
+        task.wait(0.5)
+        KeyFrame.Visible = false
+        MainFrame.Visible = true
+        KeyInput.Text = ""  -- Xóa input
+        startTimeCheck()
+    else
+        KeyStatus.TextColor3 = Color3.fromRGB(255, 100, 100)
+    end
 end)
 
--- NÚT SPEED MODE
-SpeedBtn.MouseButton1Click:Connect(function()
-	if not isKeyValid then return end
-	
-	isSpeedMode = not isSpeedMode
-	if isSpeedMode then
-		SpeedBtn.Text = "⚡ Speed Mode: [ BAT ]"
-		SpeedBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
-		skillCooldown = 0.05  -- Đánh siêu nhanh
-		attackSpeed = 0.01
-		flySpeed = flySpeed * 2  -- Bay nhanh gấp đôi
-		dodgeDuration = 15  -- Né nhanh hơn
-		StatusLabel.Text = "⚡ SPEED MODE - SIEU TOC!"
-		StatusLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
-	else
-		SpeedBtn.Text = "⚡ Speed Mode: [ TAT ]"
-		SpeedBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-		skillCooldown = 0.1
-		attackSpeed = 0.02
-		flySpeed = tonumber(SpeedInput.Text) or 200
-		dodgeDuration = 30
-		StatusLabel.Text = isFarmActive and "⚔️ Dang Auto Farm..." or "💤 Dang dung yen..."
-		StatusLabel.TextColor3 = isFarmActive and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(200, 200, 200)
-	end
-end)
-
--- NÚT AUTO PORTAL
-PortalBtn.MouseButton1Click:Connect(function()
-	if not isKeyValid then return end
-	
-	isAutoPortal = not isAutoPortal
-	if isAutoPortal then
-		PortalBtn.Text = "🌀 Auto Portal(Not): [ BAT ]"
-		PortalBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
-		StatusLabel.Text = "🌀 Dang tim cong..."
-		StatusLabel.TextColor3 = Color3.fromRGB(200, 100, 255)
-	else
-		PortalBtn.Text = "🌀 Auto Portal(Not): [ TAT ]"
-		PortalBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
-		StatusLabel.Text = isFarmActive and "⚔️ Dang Auto Farm..." or "💤 Dang dung yen..."
-		StatusLabel.TextColor3 = isFarmActive and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(200, 200, 200)
-	end
-end)
-
-UserInputService.InputBegan:Connect(function(input, gpe)
-	if input.KeyCode == Enum.KeyCode.Tab then
-		if isKeyValid then
-			MainFrame.Visible = not MainFrame.Visible
-		else
-			KeyFrame.Visible = not KeyFrame.Visible
-		end
-	end
+KeyInput.FocusLost:Connect(function(enterPressed)
+    if enterPressed then
+        KeySubmitBtn.MouseButton1Click:Fire()
+    end
 end)
 
 -- ==========================================
--- XUYÊN TƯỜNG NÂNG CAO
+-- HÀM XUYÊN TƯỜNG (không xuyên đất)
 -- ==========================================
 local function enableWallHack()
-	if not isWallHackOn then return end
-	pcall(function()
-		for _, obj in ipairs(Workspace:GetDescendants()) do
-			if obj:IsA("BasePart") then
-				obj.CanCollide = false
-			end
-		end
-		local char = LocalPlayer.Character
-		if char then
-			for _, part in ipairs(char:GetDescendants()) do
-				if part:IsA("BasePart") and part.CanCollide == true then
-					part.CanCollide = false
-				end
-			end
-		end
-	end)
+    if not isWallHackOn then return end
+    pcall(function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end)
 end
 
--- ==========================================
--- TÌM VÀ TELEPORT QUA CỔNG
--- ==========================================
-local function findNearestPortal()
-	local char = LocalPlayer.Character
-	if not char then return nil end
-	local rootPart = char:FindFirstChild("HumanoidRootPart")
-	if not rootPart then return nil end
-	
-	local nearestPortal = nil
-	local nearestDist = math.huge
-	
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj:IsA("BasePart") or obj:IsA("Model") then
-			local name = obj.Name:lower()
-			-- Tìm các object có tên liên quan đến cổng
-			if name:find("portal") or name:find("gate") or name:find("door") or 
-			   name:find("teleport") or name:find("entrance") or name:find("exit") or
-			   name:find("next") or name:find("stage") or name:find("level") or
-			   name:find("dungeon") or name:find("room") then
-				
-				local portalPart = obj:IsA("BasePart") and obj or obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
-				if portalPart then
-					local dist = (rootPart.Position - portalPart.Position).Magnitude
-					if dist < nearestDist and dist < 100 then  -- Trong phạm vi 100 studs
-						nearestDist = dist
-						nearestPortal = portalPart
-					end
-				end
-			end
-		end
-	end
-	
-	return nearestPortal
-end
-
-local function teleportToPortal(portal)
-	if not portal then return end
-	local char = LocalPlayer.Character
-	if not char then return end
-	local rootPart = char:FindFirstChild("HumanoidRootPart")
-	if not rootPart then return end
-	
-	-- Bay thật nhanh đến cổng
-	local targetPos = portal.Position + Vector3.new(0, 5, 0)
-	local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Linear)
-	local tween = TweenService:Create(rootPart, tweenInfo, {CFrame = CFrame.new(targetPos)})
-	tween:Play()
-	
-	task.wait(0.3)
-	
-	-- Kích hoạt cổng (nếu có ProximityPrompt)
-	pcall(function()
-		local prompt = portal:FindFirstChildOfClass("ProximityPrompt") or portal.Parent:FindFirstChildOfClass("ProximityPrompt")
-		if prompt then
-			fireproximityprompt(prompt)
-		end
-	end)
-	
-	-- Chạm vào portal để trigger
-	pcall(function()
-		firetouchinterest(rootPart, portal, 0)
-		task.wait(0.1)
-		firetouchinterest(rootPart, portal, 1)
-	end)
-	
-	StatusLabel.Text = "🌀 Da qua cong! Tiep tuc farm..."
-	StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 200)
-end
-
--- ==========================================
--- PHÁT HIỆN SKILL QUÁI
--- ==========================================
-local function isEnemyCastingSkillNearMe(enemy)
-	if not enemy then return false end
-	local char = LocalPlayer.Character
-	if not char then return false end
-	local myRoot = char:FindFirstChild("HumanoidRootPart")
-	if not myRoot then return false end
-	local hum = enemy:FindFirstChildOfClass("Humanoid")
-	local root = enemy:FindFirstChild("HumanoidRootPart") or enemy.PrimaryPart
-	if not hum or not root then return false end
-	local dist = (myRoot.Position - root.Position).Magnitude
-	if dist > dodgeRange then return false end
-	local hasSkillAnim = false
-	local animator = hum:FindFirstChildOfClass("Animator")
-	if animator then
-		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-			local animName = track.Animation.AnimationId:lower()
-			if animName:find("skill") or animName:find("cast") or animName:find("spell") or animName:find("magic") or animName:find("special") or animName:find("ultimate") or animName:find("charge") or animName:find("ability") or animName:find("finisher") or animName:find("heavy") or animName:find("smash") or animName:find("burst") or animName:find("blast") or animName:find("wave") or animName:find("storm") or animName:find("rage") then
-				hasSkillAnim = true break
-			end
-		end
-	end
-	return hasSkillAnim
-end
-
--- ==========================================
--- ĐÁNH SIÊU NHANH
--- ==========================================
-local function triggerAttack()
-	pcall(function()
-		local char = LocalPlayer.Character
-		if not char then return end
-		local tool = char:FindFirstChildOfClass("Tool")
-		if tool then tool:Activate() end
-		
-		-- Click chuột liên tục
-		VirtualUser:Button1Down(Vector2.new(0,0))
-		task.wait(attackSpeed)
-		VirtualUser:Button1Up(Vector2.new(0,0))
-		
-		-- Spam skill Q liên tục
-		if tick() - lastSkillTime >= skillCooldown then
-			lastSkillTime = tick()
-			VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Q, false, game)
-			task.wait(0.02)
-			VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Q, false, game)
-			
-			-- Thêm skill E nếu có
-			VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-			task.wait(0.02)
-			VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-		end
-	end)
+local function disableWallHack()
+    pcall(function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
+    end)
 end
 
 -- ==========================================
 -- TÌM QUÁI GẦN NHẤT
 -- ==========================================
 local function findNearestEnemy()
-	local char = LocalPlayer.Character
-	if not char then return nil, nil end
-	local rootPart = char:FindFirstChild("HumanoidRootPart")
-	if not rootPart then return nil, nil end
-	local nearestDist = math.huge
-	local nearestEnemy = nil
-	local nearestRoot = nil
-	for _, enemy in ipairs(Workspace:GetDescendants()) do
-		if enemy:IsA("Model") and enemy ~= char then
-			local enemyHum = enemy:FindFirstChildOfClass("Humanoid")
-			local enemyRoot = enemy:FindFirstChild("HumanoidRootPart") or enemy.PrimaryPart
-			if enemyHum and enemyRoot and enemyHum.Health > 0 then
-				local isPlayer = Players:GetPlayerFromCharacter(enemy)
-				if not isPlayer then
-					local dist = (rootPart.Position - enemyRoot.Position).Magnitude
-					if dist < nearestDist then
-						nearestDist = dist
-						nearestEnemy = enemy
-						nearestRoot = enemyRoot
-					end
-				end
-			end
-		end
-	end
-	return nearestEnemy, nearestRoot
+    local char = LocalPlayer.Character
+    if not char then return nil, nil end
+    local rootPart = char:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return nil, nil end
+    
+    local nearestDist = math.huge
+    local nearestEnemy = nil
+    local nearestRoot = nil
+    
+    for _, enemy in ipairs(Workspace:GetDescendants()) do
+        if enemy:IsA("Model") and enemy ~= char then
+            local enemyHum = enemy:FindFirstChildOfClass("Humanoid")
+            local enemyRoot = enemy:FindFirstChild("HumanoidRootPart") or enemy.PrimaryPart
+            if enemyHum and enemyRoot and enemyHum.Health > 0 then
+                if not Players:GetPlayerFromCharacter(enemy) then
+                    local dist = (rootPart.Position - enemyRoot.Position).Magnitude
+                    if dist < nearestDist then
+                        nearestDist = dist
+                        nearestEnemy = enemy
+                        nearestRoot = enemyRoot
+                    end
+                end
+            end
+        end
+    end
+    return nearestEnemy, nearestRoot
 end
 
 -- ==========================================
--- MAIN LOOP NÂNG CAO
+-- PHÁT HIỆN SKILL QUÁI
+-- ==========================================
+local function isEnemyCastingSkillNearMe(enemy)
+    if not enemy then return false end
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local myRoot = char:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return false end
+    local hum = enemy:FindFirstChildOfClass("Humanoid")
+    local root = enemy:FindFirstChild("HumanoidRootPart") or enemy.PrimaryPart
+    if not hum or not root then return false end
+    local dist = (myRoot.Position - root.Position).Magnitude
+    if dist > dodgeRange then return false end
+    
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if animator then
+        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+            local animName = track.Animation.AnimationId:lower()
+            if animName:find("skill") or animName:find("cast") or animName:find("spell") 
+                or animName:find("magic") or animName:find("special") 
+                or animName:find("ultimate") or animName:find("charge") 
+                or animName:find("ability") or animName:find("finisher") 
+                or animName:find("heavy") or animName:find("smash") 
+                or animName:find("burst") or animName:find("blast") 
+                or animName:find("wave") or animName:find("storm") 
+                or animName:find("rage") then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- ==========================================
+-- ĐÁNH THƯỜNG (CLICK CHUỘT TRÁI)
+-- ==========================================
+local function triggerAttack()
+    pcall(function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        
+        -- Click chuột trái (đánh thường)
+        VirtualUser:Button1Down(Vector2.new(0, 0))
+        task.wait(attackSpeed)
+        VirtualUser:Button1Up(Vector2.new(0, 0))
+        
+        -- Kích hoạt tool nếu có
+        local tool = char:FindFirstChildOfClass("Tool")
+        if tool then 
+            tool:Activate()
+        end
+        
+        -- Sài chiêu Q, E
+        if tick() - lastSkillTime >= skillCooldown then
+            lastSkillTime = tick()
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Q, false, game)
+            task.wait(0.02)
+            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Q, false, game)
+            
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+            task.wait(0.02)
+            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+        end
+    end)
+end
+-- ==========================================
+-- EVENT HANDLERS (nút bấm)
+-- ==========================================
+MasterBtn.MouseButton1Click:Connect(function()
+    if not isKeyValid then return end
+    
+    local newState = not isFarmActive
+    isFarmActive = newState
+    isSpeedMode = newState
+    
+    if newState then
+        -- ========== BẬT ==========
+        MasterBtn.Text = "⚔️ AUTO FARM: [ BẬT ]"
+        MasterBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
+        
+        skillCooldown = 0.05
+        attackSpeed = 0.01
+        flySpeed = (tonumber(SpeedInput.Text) or 200) * 2
+        dodgeDuration = 15
+        
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.PlatformStand = true end
+        
+        targetEnemy = nil
+        currentTargetRoot = nil
+        isDodging = false
+        dodgeTimer = 0
+        dodgeCooldown = 0
+        
+        StatusLabel.Text = "⚔️ AUTO FARM - SIÊU TỐC!"
+        StatusLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
+    else
+        -- ========== TẮT (FIX SẠCH) ==========
+        MasterBtn.Text = "⚔️ AUTO FARM: [ TẮT ]"
+        MasterBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        
+        skillCooldown = 0.1
+        attackSpeed = 0.02
+        flySpeed = tonumber(SpeedInput.Text) or 200
+        dodgeDuration = 30
+        
+        targetEnemy = nil
+        currentTargetRoot = nil
+        isDodging = false
+        dodgeTimer = 0
+        dodgeCooldown = 0
+        
+        -- Xóa TẤT CẢ BodyMover
+        pcall(function()
+            local char = LocalPlayer.Character
+            if not char then return end
+            
+            for _, obj in ipairs(char:GetDescendants()) do
+                if obj:IsA("BodyVelocity") or obj:IsA("BodyGyro") 
+                    or obj:IsA("BodyForce") or obj:IsA("BodyThrust")
+                    or obj:IsA("BodyPosition") or obj:IsA("BodyAngularVelocity") then
+                    obj:Destroy()
+                end
+            end
+            
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then 
+                hum.PlatformStand = false
+                hum:ChangeState(Enum.HumanoidStateType.Running)
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end
+            
+            local root = char:FindFirstChild("HumanoidRootPart")
+            if root then
+                root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                root.Velocity = Vector3.new(0, 0, 0)
+                root.RotVelocity = Vector3.new(0, 0, 0)
+            end
+        end)
+        
+        task.wait(2)
+        
+        -- Kiểm tra lại lần cuối
+        pcall(function()
+            local char = LocalPlayer.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum and hum.PlatformStand then
+                    hum.PlatformStand = false
+                end
+            end
+        end)
+        
+        StatusLabel.Text = "💤 Đã dừng hoàn toàn"
+        StatusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    end
+end)
+
+WallToggleBtn.MouseButton1Click:Connect(function()
+    isWallHackOn = not isWallHackOn
+    if isWallHackOn then
+        WallToggleBtn.Text = "🧱 Xuyên Tường (Không Đất): [ BẬT ]"
+        WallToggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 180)
+        enableWallHack()
+    else
+        WallToggleBtn.Text = "🧱 Xuyên Tường (Không Đất): [ TẮT ]"
+        WallToggleBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+        disableWallHack()
+    end
+end)
+
+SpeedInput.FocusLost:Connect(function()
+    local newSpeed = tonumber(SpeedInput.Text)
+    if newSpeed and newSpeed > 0 then
+        flySpeed = isSpeedMode and (newSpeed * 2) or newSpeed
+    else
+        SpeedInput.Text = "200"
+    end
+end)
+
+HeightInput.FocusLost:Connect(function()
+    local v = tonumber(HeightInput.Text)
+    if v and v > 0 then flyHeight = v else HeightInput.Text = "10" end
+end)
+
+DodgeInput.FocusLost:Connect(function()
+    local v = tonumber(DodgeInput.Text)
+    if v and v > 0 then dodgeHeight = v else DodgeInput.Text = "60" end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if not gpe and input.KeyCode == Enum.KeyCode.Tab then
+        MainFrame.Visible = not MainFrame.Visible
+    end
+end)
+
+-- ==========================================
+-- MAIN LOOP
 -- ==========================================
 RunService.Heartbeat:Connect(function()
-	updateKeyTimeDisplay()
-	if not isKeyValid then return end
-	if not isFarmActive and not isAutoPortal then return end
-	
-	enableWallHack()
-	
-	pcall(function()
-		local char = LocalPlayer.Character
-		if not char then return end
-		local rootPart = char:FindFirstChild("HumanoidRootPart")
-		if not rootPart then return end
-		
-		-- AUTO PORTAL - KIỂM TRA CỔNG
-		if isAutoPortal and tick() - lastPortalCheck > portalCheckInterval then
-			lastPortalCheck = tick()
-			local portal = findNearestPortal()
-			if portal then
-				StatusLabel.Text = "🌀 Tim thay cong! Dang di chuyen..."
-				StatusLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
-				teleportToPortal(portal)
-				targetEnemy = nil
-				currentTargetRoot = nil
-			end
-		end
-		
-		if not isFarmActive then return end
-		
-		local bv = rootPart:FindFirstChild("FarmFlyVel")
-		local bg = rootPart:FindFirstChild("FarmFlyGyro")
-		if not bv then
-			bv = Instance.new("BodyVelocity")
-			bv.Name = "FarmFlyVel"
-			bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-			bv.Velocity = Vector3.new(0,0,0)
-			bv.Parent = rootPart
-		end
-		if not bg then
-			bg = Instance.new("BodyGyro")
-			bg.Name = "FarmFlyGyro"
-			bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-			bg.Parent = rootPart
-		end
-		
-		if dodgeCooldown > 0 then dodgeCooldown = dodgeCooldown - 1 end
-		
-		-- XỬ LÝ NÉ
-		if isDodging then
-			dodgeTimer = dodgeTimer + 1
-			local dodgePos = rootPart.Position + Vector3.new(0, dodgeHeight, 0)
-			local direction = (dodgePos - rootPart.Position).Unit
-			local distance = (dodgePos - rootPart.Position).Magnitude
-			local currentSpeed = isSpeedMode and flySpeed * 3 or flySpeed * 2.5
-			bv.Velocity = distance > 3 and direction * math.min(currentSpeed, distance * 8) or Vector3.new(0,0,0)
-			if currentTargetRoot then bg.CFrame = CFrame.new(rootPart.Position, currentTargetRoot.Position) end
-			if dodgeTimer >= dodgeDuration then 
-				isDodging = false 
-				dodgeTimer = 0 
-				dodgeCooldown = isSpeedMode and dodgeCooldownTime/2 or dodgeCooldownTime 
-			end
-			return
-		end
-		
-		-- KIỂM TRA TARGET
-		if targetEnemy and currentTargetRoot then
-			local targetHum = targetEnemy:FindFirstChildOfClass("Humanoid")
-			if not targetHum or targetHum.Health <= 0 then 
-				targetEnemy = nil 
-				currentTargetRoot = nil 
-			end
-		end
-		
-		-- TÌM QUÁI MỚI
-		if not targetEnemy then 
-			targetEnemy, currentTargetRoot = findNearestEnemy() 
-			if targetEnemy and isSpeedMode then
-				StatusLabel.Text = "⚡ Tim thay quai! Tan cong sieu toc!"
-				StatusLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
-			end
-		end
-		
-		-- DI CHUYỂN ĐẾN QUÁI
-		if targetEnemy and currentTargetRoot then
-			-- Kiểm tra né skill
-			if dodgeCooldown <= 0 and isEnemyCastingSkillNearMe(targetEnemy) then
-				isDodging = true 
-				dodgeTimer = 0 
-				return
-			end
-			
-			local targetPos = currentTargetRoot.Position + Vector3.new(0, flyHeight, 0)
-			local direction = (targetPos - rootPart.Position).Unit
-			local distance = (targetPos - rootPart.Position).Magnitude
-			
-			local currentFlySpeed = isSpeedMode and flySpeed * 1.5 or flySpeed
-			
-			if distance > 3 then  -- Giảm khoảng cách để đánh gần hơn
-				bv.Velocity = direction * math.min(currentFlySpeed, distance * 5)
-				bg.CFrame = CFrame.new(rootPart.Position, rootPart.Position + direction * Vector3.new(1,0,1))
-			else
-				bv.Velocity = Vector3.new(0,0,0)
-				bg.CFrame = CFrame.new(rootPart.Position, currentTargetRoot.Position)
-				triggerAttack()  -- Đánh liên tục khi gần quái
-			end
-		else
-			bv.Velocity = Vector3.new(0,0,0)
-			if isAutoPortal and not isFarmActive then
-				StatusLabel.Text = "🌀 Dang tim cong..."
-				StatusLabel.TextColor3 = Color3.fromRGB(200, 100, 255)
-			end
-		end
-	end)
+    -- Cập nhật thời gian key
+    if isKeyValid and keyEndTime > 0 then
+        local remaining = keyEndTime - os.time()
+        if remaining > 0 then
+            local mins = math.floor(remaining / 60)
+            local secs = math.floor(remaining % 60)
+            KeyTimeLabel.Text = string.format("⏰ Còn: %d:%02d", mins, secs)
+        end
+    end
+    
+    if not isKeyValid then return end
+    if not isFarmActive then return end  -- Không chạy khi tắt
+    
+    enableWallHack()
+    
+    pcall(function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        local rootPart = char:FindFirstChild("HumanoidRootPart")
+        if not rootPart then return end
+        
+        local bv = rootPart:FindFirstChild("FarmFlyVel")
+        local bg = rootPart:FindFirstChild("FarmFlyGyro")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "FarmFlyVel"
+            bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            bv.Velocity = Vector3.new(0,0,0)
+            bv.Parent = rootPart
+        end
+        if not bg then
+            bg = Instance.new("BodyGyro")
+            bg.Name = "FarmFlyGyro"
+            bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+            bg.Parent = rootPart
+        end
+        
+        if dodgeCooldown > 0 then dodgeCooldown = dodgeCooldown - 1 end
+        
+        -- XỬ LÝ NÉ
+        if isDodging then
+            dodgeTimer = dodgeTimer + 1
+            local dodgePos = rootPart.Position + Vector3.new(0, dodgeHeight, 0)
+            local direction = (dodgePos - rootPart.Position).Unit
+            local distance = (dodgePos - rootPart.Position).Magnitude
+            local currentSpeed = isSpeedMode and flySpeed * 3 or flySpeed * 2.5
+            bv.Velocity = distance > 3 and direction * math.min(currentSpeed, distance * 8) or Vector3.new(0,0,0)
+            if currentTargetRoot then 
+                bg.CFrame = CFrame.new(rootPart.Position, currentTargetRoot.Position) 
+            end
+            if dodgeTimer >= dodgeDuration then 
+                isDodging = false 
+                dodgeTimer = 0 
+                dodgeCooldown = isSpeedMode and dodgeCooldownTime/2 or dodgeCooldownTime 
+            end
+            return
+        end
+        
+        -- KIỂM TRA TARGET
+        if targetEnemy and currentTargetRoot then
+            local targetHum = targetEnemy:FindFirstChildOfClass("Humanoid")
+            if not targetHum or targetHum.Health <= 0 then 
+                targetEnemy = nil 
+                currentTargetRoot = nil 
+            end
+        end
+        
+        -- TÌM QUÁI MỚI
+        if not targetEnemy then 
+            targetEnemy, currentTargetRoot = findNearestEnemy() 
+        end
+        
+        -- DI CHUYỂN ĐẾN QUÁI
+        if targetEnemy and currentTargetRoot then
+            if dodgeCooldown <= 0 and isEnemyCastingSkillNearMe(targetEnemy) then
+                isDodging = true 
+                dodgeTimer = 0 
+                return
+            end
+            
+            local targetPos = currentTargetRoot.Position + Vector3.new(0, flyHeight, 0)
+            local direction = (targetPos - rootPart.Position).Unit
+            local distance = (targetPos - rootPart.Position).Magnitude
+            
+            local currentFlySpeed = isSpeedMode and flySpeed * 2 or flySpeed * 1.5
+            
+            if distance > 3 then
+                bv.Velocity = direction * math.min(currentFlySpeed, distance * 10)
+                bg.CFrame = CFrame.new(rootPart.Position, rootPart.Position + direction * Vector3.new(1,0,1))
+            else
+                bv.Velocity = Vector3.new(0,0,0)
+                bg.CFrame = CFrame.new(rootPart.Position, currentTargetRoot.Position)
+                triggerAttack()
+            end
+        else
+            bv.Velocity = Vector3.new(0,0,0)
+        end
+    end)
 end)
 
 -- ==========================================
 -- KHỞI ĐỘNG
 -- ==========================================
-local data = loadKeyData()
-if data and data.key and data.endTime then
-	if os.time() < data.endTime then
-		isKeyValid = true
-		keyEndTime = data.endTime
-		KeyFrame.Visible = false
-		MainFrame.Visible = true
-		startTimeCheck()
-		print("[IronSoul] ✅ Key hop le! Chao mung tro lai!")
-		print("[IronSoul] Key het han luc: " .. os.date("%H:%M:%S %d/%m/%Y", data.endTime))
-	else
-		KeyFrame.Visible = true
-		MainFrame.Visible = false
-		KeyStatus.Text = "⏰ Key da het han! Vui long nhap key moi."
-		KeyStatus.TextColor3 = Color3.fromRGB(255, 150, 50)
-		print("[IronSoul] Key da het han, vui long nhap key moi!")
-	end
+local savedData = loadSavedTime()
+
+if savedData and savedData.endTime then
+    local now = os.time()
+    local remaining = savedData.endTime - now
+    
+    if remaining > 0 then
+        isKeyValid = true
+        keyEndTime = savedData.endTime
+        MainFrame.Visible = true
+        KeyFrame.Visible = false
+        print("[IronSoul] ✅ Tiếp tục. Còn: " .. remaining .. " giây")
+        startTimeCheck()
+    else
+        isKeyValid = false
+        MainFrame.Visible = false
+        KeyFrame.Visible = true
+        print("[IronSoul] ⏰ Hết thời gian! Nhập key mới.")
+    end
 else
-	KeyFrame.Visible = true
-	MainFrame.Visible = false
-	print("[IronSoul] Vui long nhap key de su dung!")
+    -- Lần đầu chạy → cấp 1 phút
+    isKeyValid = true
+    keyEndTime = os.time() + 60
+    saveTime(keyEndTime)
+    MainFrame.Visible = true
+    KeyFrame.Visible = false
+    print("[IronSoul] 🎁 Lần đầu. Cấp 1 phút.")
+    startTimeCheck()
 end
 
 print("====================================")
-print("⚡ IronSoul Hub SIÊU TỐC - Da tai thanh cong!")
-print("🚀 Tinh nang: Auto Farm + Speed Mode + Auto Portal")
-print("💨 Danh cuc nhanh - Bay cuc nhanh - Tu dong qua cong")
-print("Nhan TAB de mo/dong menu")
+print("⚡ IRON SOUL HUB v4.0")
+print("🔑 Key dùng 1 lần - Không thể nhập lại")
+print("🧱 Xuyên tường KHÔNG xuyên đất")
+print("🖱️ Menu KHÔNG cuốn chuột")
+print("⌨️ Nhấn TAB để ẩn/hiện menu")
 print("====================================")
